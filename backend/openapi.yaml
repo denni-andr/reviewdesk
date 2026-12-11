@@ -1,0 +1,195 @@
+openapi: 3.1.0
+info:
+  title: ReviewDesk starter
+  version: 0.1.0
+servers:
+  - url: http://localhost:4000/api/v1
+security:
+  - cookieAuth: []
+paths:
+  /auth/register:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, name, workspaceName]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, minLength: 10, maxLength: 128}
+                name: {type: string, minLength: 1, maxLength: 80}
+                workspaceName: {type: string, minLength: 1, maxLength: 80}
+      responses:
+        '201': {$ref: '#/components/responses/Session'}
+        '400': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /auth/login:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email,password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        '401': {$ref: '#/components/responses/Error'}
+        '400': {$ref: '#/components/responses/Error'}
+  /auth/session:
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        '401': {$ref: '#/components/responses/Error'}
+  /auth/logout:
+    post:
+      security: []
+      responses:
+        '204': {description: Session revoked}
+  /dashboard:
+    get:
+      responses:
+        '200':
+          description: Project counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active,inReview,approved]
+                properties:
+                  active: {type: integer}
+                  inReview: {type: integer}
+                  approved: {type: integer}
+        '401': {$ref: '#/components/responses/Error'}
+  /projects:
+    get:
+      parameters:
+        - {name: search, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/Status'}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 10}}
+        - {name: sort, in: query, schema: {type: string, enum: [updated_desc,updated_asc,name_asc], default: updated_desc}}
+      responses:
+        '200':
+          description: Paginated projects
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data,total,page,pageSize]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/Project'}}
+                  total: {type: integer}
+                  page: {type: integer}
+                  pageSize: {type: integer}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ProjectInput'}
+                - {required: [name, clientName]}
+      responses:
+        '201': {$ref: '#/components/responses/Project'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+  /projects/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/Project'}
+        '404': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProjectInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Project'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+    delete:
+      description: Soft archives project, no permanent deletion
+      responses:
+        '204': {description: Archived}
+        '404': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: rd_session
+  schemas:
+    Status: {type: string, enum: [draft,in_review,changes_requested,approved,archived]}
+    ProjectInput:
+      type: object
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        clientName: {type: string, minLength: 1, maxLength: 120}
+        description: {type: string, maxLength: 2000}
+        status: {$ref: '#/components/schemas/Status'}
+    Project:
+      allOf:
+        - {$ref: '#/components/schemas/ProjectInput'}
+        - type: object
+          required: [id,name,clientName,description,status,createdAt,updatedAt]
+          properties:
+            id: {type: string, format: uuid}
+            createdAt: {type: string, format: date-time}
+            updatedAt: {type: string, format: date-time}
+    User:
+      type: object
+      required: [id,email,name,workspaceId,workspaceName]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string}
+        name: {type: string}
+        workspaceId: {type: string, format: uuid}
+        workspaceName: {type: string}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code,message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            fields: {type: object, additionalProperties: {type: array, items: {type: string}}}
+  responses:
+    Session:
+      description: Current user, session cookie set on successful register/login
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [user]
+            properties:
+              user: {$ref: '#/components/schemas/User'}
+    Project:
+      description: Project
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Project'}
+    Error:
+      description: Request error
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
